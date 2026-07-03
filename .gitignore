@@ -1,5 +1,8 @@
 datasets/
-runs/
+runs/demo_*
+runs/benchmark_48records.log
+runs/benchmark_qtdb.log
+runs/20260702_*
 __pycache__/
 *.pyc
 *.pyo
@@ -7,13 +10,9 @@ __pycache__/
 dist/
 build/
 .eggs/
-*.png
-*.jpg
-*.pdf
 *.npy
 *.npz
 *.h5
 *.hdf5
 *.pkl
 *.pickle
-*.log
