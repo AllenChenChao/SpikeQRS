@@ -1,0 +1,67 @@
+# SpikeQRS 默认实验配置
+# 用法: 修改此文件后运行 experiments/run_all.sh
+
+# ── 数据集 ──────────────────────────────────────────────────────────────
+datasets:
+  mitbih:
+    path: datasets/mit-bih-arrhythmia-database-1.0.0
+    max_samples: 36000    # 100s per record
+  qt:
+    path: datasets/qtdb
+    max_samples: null     # full 15 min
+
+# ── 检测参数 ──────────────────────────────────────────────────────────────
+detectors:
+  pt:
+    name: Pan-Tompkins
+    params: {}
+
+  sat:
+    name: SAT (original)
+    params:
+      diff_thr: 0.3
+      win_ms: 150
+      spk_decay: 0.125
+      npk_decay: 0.125
+      min_rr_ms: 200
+
+  sat_norm:
+    name: SAT+Norm
+    params:
+      diff_thr: 0.3
+      win_ms: 150
+      spk_decay: 0.125
+      npk_decay: 0.125
+      min_rr_ms: 200
+
+  sat_adapt_thr:
+    name: SAT+AdaptThr
+    params:
+      thr_scale: 0.3
+      win_ms: 150
+      spk_decay: 0.125
+      npk_decay: 0.125
+      min_rr_ms: 200
+
+  sat_dual_thr:
+    name: SAT+DualThr
+    params:
+      low_thr: 0.15
+      high_thr: 0.45
+      win_ms: 150
+      spk_decay: 0.125
+      npk_decay: 0.125
+      min_rr_ms: 200
+
+# ── 评估参数 ──────────────────────────────────────────────────────────────
+evaluation:
+  tolerance_ms: 75.0
+
+# ── 图表参数 ──────────────────────────────────────────────────────────────
+plotting:
+  dpi: 150
+  figsize: [14, 10]
+  colors:
+    pt: "#D95F59"
+    sat: "#4C78A8"
+    sat_dual_thr: "#2F6F73"

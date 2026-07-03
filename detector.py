@@ -4,6 +4,16 @@ QRS 检测算法：Pan-Tompkins 基线 + Spike-Adaptive Threshold (SAT)
 import numpy as np
 from scipy.signal import butter, filtfilt, iirnotch
 from scipy.ndimage import gaussian_filter1d
+import yaml
+from pathlib import Path
+
+
+def load_config(config_path=None):
+    """加载配置文件。默认加载 configs/default.yaml"""
+    if config_path is None:
+        config_path = Path(__file__).parent / "configs" / "default.yaml"
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
 
 
 # ── 带通滤波 ──────────────────────────────────────────────────────────────────
@@ -246,3 +256,41 @@ def diff_decode(spikes, init, thr=0.3):
     """公开接口：差分解码"""
     spikes = np.asarray(spikes, dtype=np.float64)
     return init + np.cumsum(spikes * thr)
+
+
+# ── 统一检测接口 ────────────────────────────────────────────────────────────
+
+DETECTORS = {
+    "pt": lambda sig, fs, **kw: pan_tompkins(sig, fs=fs),
+    "sat": lambda sig, fs, **kw: spike_adaptive_threshold(sig, fs=fs, **kw),
+    "sat_norm": lambda sig, fs, **kw: sat_normalized(sig, fs=fs, **kw),
+    "sat_adapt_thr": lambda sig, fs, **kw: sat_adaptive_thr(sig, fs=fs, **kw),
+    "sat_dual_thr": lambda sig, fs, **kw: sat_dual_thr(sig, fs=fs, **kw),
+}
+
+
+def detect(signal, fs, detector="sat", params=None, config=None):
+    """
+    统一检测接口。
+
+    参数：
+        signal: ECG 信号
+        fs: 采样率
+        detector: 检测器名称 (pt/sat/sat_norm/sat_adapt_thr/sat_dual_thr)
+        params: 检测参数覆盖 (优先于 config)
+        config: 配置字典，从 configs/default.yaml 加载
+
+    返回：R-peak 位置索引数组
+    """
+    if params is None:
+        params = {}
+    if config and detector in config.get("detectors", {}):
+        base_params = config["detectors"][detector].get("params", {})
+        merged = {**base_params, **params}
+    else:
+        merged = params
+
+    if detector not in DETECTORS:
+        raise ValueError(f"Unknown detector: {detector}. Available: {list(DETECTORS.keys())}")
+
+    return DETECTORS[detector](signal, fs, **merged)
