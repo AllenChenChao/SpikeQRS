@@ -144,6 +144,99 @@ def _spike_density(spikes_abs, win):
 
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
 
+# ── 改进方案 ──────────────────────────────────────────────────────────────────
+
+def sat_normalized(signal, fs=360.0, diff_thr=0.3, reset_mode="soft",
+                   win_ms=150, spk_decay=0.125, npk_decay=0.125, min_rr_ms=200):
+    """
+    方案1: 信号归一化 + SAT。
+    差分编码前先做 z-score 归一化，解决低振幅信号问题。
+    """
+    sig = np.asarray(signal, dtype=np.float64)
+    mu = np.mean(sig)
+    sigma = np.std(sig)
+    if sigma > 1e-8:
+        sig = (sig - mu) / sigma
+    return spike_adaptive_threshold(sig, fs=fs, diff_thr=diff_thr,
+                                    reset_mode=reset_mode, win_ms=win_ms,
+                                    spk_decay=spk_decay, npk_decay=npk_decay,
+                                    min_rr_ms=min_rr_ms)
+
+
+def sat_adaptive_thr(signal, fs=360.0, reset_mode="soft",
+                     win_ms=150, spk_decay=0.125, npk_decay=0.125,
+                     min_rr_ms=200, thr_scale=0.3):
+    """
+    方案2: 自适应 diff_thr。
+    根据信号局部 RMS 动态调整差分编码阈值。
+    thr = thr_scale * local_rms
+    """
+    sig = np.asarray(signal, dtype=np.float64)
+    win = max(1, int(0.5 * fs))  # 500ms 窗口计算局部 RMS
+    kernel = np.ones(win) / win
+    sig_sq = sig ** 2
+    local_rms = np.sqrt(np.convolve(sig_sq, kernel, mode="same"))
+    local_rms = np.maximum(local_rms, 1e-8)  # 避免除零
+    thr = thr_scale * local_rms
+    return _adaptive_thr_detect(sig, fs, thr, win_ms=win_ms,
+                                spk_decay=spk_decay, npk_decay=npk_decay,
+                                min_rr_ms=min_rr_ms)
+
+
+def _adaptive_thr_detect(signal, fs, thr_array, win_ms=150,
+                         spk_decay=0.125, npk_decay=0.125, min_rr_ms=200):
+    """逐样本自适应阈值差分编码 + 密度检测。"""
+    T = len(signal)
+    spikes = np.zeros(T, dtype=np.int8)
+    acc = 0.0
+    for t in range(1, T):
+        acc += signal[t] - signal[t - 1]
+        if acc >= thr_array[t]:
+            spikes[t] = 1
+            acc -= thr_array[t]
+        elif acc <= -thr_array[t]:
+            spikes[t] = -1
+            acc += thr_array[t]
+
+    win = max(1, int(win_ms * fs / 1000))
+    sigma = win / 4.0
+    density = gaussian_filter1d(np.abs(spikes).astype(np.float64), sigma=sigma)
+    return _adaptive_threshold_detect(density, fs, init_ratio=0.25,
+                                      spk_decay=spk_decay, npk_decay=npk_decay,
+                                      min_rr_ms=min_rr_ms)
+
+
+def sat_dual_thr(signal, fs=360.0, low_thr=0.15, high_thr=0.45,
+                 reset_mode="soft", win_ms=150,
+                 spk_decay=0.125, npk_decay=0.125, min_rr_ms=200):
+    """
+    方案3: 双阈值。
+    低阈值生成候选 spike，高阈值做验证（候选附近有高阈值 spike 才保留）。
+    """
+    spikes_low = _diff_encode(signal, thr=low_thr, reset_mode=reset_mode)
+    spikes_high = _diff_encode(signal, thr=high_thr, reset_mode=reset_mode)
+
+    verify_win = int(0.100 * fs)  # 100ms 验证窗口
+    verified = np.zeros(len(signal), dtype=np.float64)
+    for t in range(len(signal)):
+        if spikes_low[t] != 0:
+            start = max(0, t - verify_win)
+            end = min(len(signal), t + verify_win)
+            if np.any(spikes_high[start:end] != 0):
+                verified[t] = 1.0
+            else:
+                verified[t] = 0.5  # 弱候选
+
+    win = max(1, int(win_ms * fs / 1000))
+    sigma = win / 4.0
+    density = gaussian_filter1d(verified, sigma=sigma)
+    return _adaptive_threshold_detect(density, fs, init_ratio=0.25,
+                                      spk_decay=spk_decay, npk_decay=npk_decay,
+                                      min_rr_ms=min_rr_ms)
+
+
+# ── 工具函数 ──────────────────────────────────────────────────────────────────
+
 def diff_encode(signal, thr=0.3, reset_mode="soft"):
     """公开接口：差分编码"""
     return _diff_encode(signal, thr=thr, reset_mode=reset_mode)
