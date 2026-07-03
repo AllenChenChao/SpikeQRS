@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "spike-qrs"
+version = "0.1.0"
+description = "Spike-based QRS detection algorithm"
+requires-python = ">=3.8"
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+snn = ["torch"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["spike_qrs*"]
