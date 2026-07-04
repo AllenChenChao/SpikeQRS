@@ -5,10 +5,16 @@
 datasets:
   mitbih:
     path: datasets/mit-bih-arrhythmia-database-1.0.0
-    max_samples: 36000    # 100s per record
+    max_samples: 36000    # 100s per record (360 Hz)
   qt:
     path: datasets/qtdb
     max_samples: null     # full 15 min
+  afdb:
+    path: datasets/afdb
+    max_samples: 25000    # 100s per record (250 Hz)
+  cpsc2021:
+    path: datasets/cpsc2021/Training_set_I
+    max_samples: 20000    # 100s per record (200 Hz)
 
 # ── 检测参数 ──────────────────────────────────────────────────────────────
 detectors:

@@ -20,33 +20,53 @@ if [ -z "$VIRTUAL_ENV" ]; then
 fi
 
 # 安装依赖
-echo "[1/4] 安装依赖..."
+echo "[1/5] 安装依赖..."
 pip install -r requirements.txt -q
 
 # 检查数据集
-echo "[2/4] 检查数据集..."
+echo "[2/5] 检查数据集..."
+DATASETS_OK=true
+
 if [ -d "datasets/mit-bih-arrhythmia-database-1.0.0" ]; then
     echo "  MIT-BIH: OK ($(ls datasets/mit-bih-arrhythmia-database-1.0.0/*.dat | wc -l) records)"
 else
-    echo "  MIT-BIH: MISSING - 请下载到 datasets/mit-bih-arrhythmia-database-1.0.0/"
-    exit 1
+    echo "  MIT-BIH: MISSING"
+    DATASETS_OK=false
 fi
 
 if [ -d "datasets/qtdb" ]; then
     echo "  QT Database: OK ($(ls datasets/qtdb/*.dat 2>/dev/null | wc -l) records)"
 else
-    echo "  QT Database: MISSING - 请下载到 datasets/qtdb/"
+    echo "  QT Database: MISSING"
+    DATASETS_OK=false
+fi
+
+if [ -d "datasets/afdb" ]; then
+    echo "  MITAFDB: OK ($(ls datasets/afdb/*.dat 2>/dev/null | wc -l) records)"
+else
+    echo "  MITAFDB: MISSING - 可选"
+fi
+
+if [ -d "datasets/cpsc2021/Training_set_I" ]; then
+    echo "  CPSC2021: OK ($(ls datasets/cpsc2021/Training_set_I/*.dat 2>/dev/null | wc -l) records)"
+else
+    echo "  CPSC2021: MISSING - 可选"
+fi
+
+if [ "$DATASETS_OK" = false ]; then
+    echo "[ERROR] 必需数据集缺失，请先下载"
     exit 1
 fi
 
 # 运行 benchmark
-echo "[3/4] 运行 benchmark..."
+echo "[3/5] 运行 benchmark..."
 python experiments/benchmark_all.py 2>&1 | tee experiments/results_full.log
 
 # 生成图表
-echo "[4/4] 生成图表..."
+echo "[4/5] 生成图表..."
 python experiments/plot_comparison.py
 
+echo "[5/5] Done!"
 echo ""
 echo "=========================================="
 echo "  Done!"

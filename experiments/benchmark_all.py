@@ -1,6 +1,6 @@
 """
 Benchmark: SAT 原始 vs 三个改进方案
-在 MIT-BIH (48条) 和 QT Database (105条) 上对比
+在 MIT-BIH (48条)、QT Database (105条)、MITAFDB (20条) 和 CPSC2021 (73条) 上对比
 """
 import os
 import sys
@@ -47,6 +47,56 @@ def load_qt(data_dir):
             fs = record.fs
             ann = wfdb.rdann(path, 'atr')
             reference = ann.sample
+            if len(reference) >= 10:
+                dataset.append((rec_id, signal, reference, fs))
+        except Exception as e:
+            pass
+    return dataset
+
+
+def load_afdb(data_dir, max_samples=25000):
+    """加载 MITAFDB（20条记录，250Hz，10小时）"""
+    records = sorted(set(f.split('.')[0] for f in os.listdir(data_dir) if f.endswith('.dat')))
+    dataset = []
+    for rec_id in records:
+        try:
+            path = os.path.join(data_dir, rec_id)
+            record = wfdb.rdrecord(path, sampto=max_samples)
+            signal = record.p_signal[:, 0]
+            fs = record.fs
+            # 优先用 .qrsc（手工校正），否则用 .qrs
+            qrsc_path = os.path.join(data_dir, f"{rec_id}.qrsc")
+            qrs_path = os.path.join(data_dir, f"{rec_id}.qrs")
+            if os.path.exists(qrsc_path):
+                ann = wfdb.rdann(path, 'qrsc')
+            else:
+                ann = wfdb.rdann(path, 'qrs')
+            reference = ann.sample
+            if max_samples is not None:
+                reference = reference[reference < max_samples]
+            if len(reference) >= 10:
+                dataset.append((rec_id, signal, reference, fs))
+        except Exception as e:
+            pass
+    return dataset
+
+
+def load_cpsc2021(data_dir, max_samples=20000):
+    """加载 CPSC2021（73条记录，200Hz）"""
+    records = sorted(set(f.split('.')[0] for f in os.listdir(data_dir) if f.endswith('.dat')))
+    dataset = []
+    beat_symbols = {'N', 'L', 'R', 'B', 'A', 'a', 'J', 'S', 'V', 'r', 'F', 'e', 'j', 'n', 'E', '/', 'f', 'Q', '?'}
+    for rec_id in records:
+        try:
+            path = os.path.join(data_dir, rec_id)
+            record = wfdb.rdrecord(path, sampto=max_samples)
+            signal = record.p_signal[:, 0]
+            fs = record.fs
+            ann = wfdb.rdann(path, 'atr')
+            beat_mask = np.isin(ann.symbol, list(beat_symbols))
+            reference = ann.sample[beat_mask]
+            if max_samples is not None:
+                reference = reference[reference < max_samples]
             if len(reference) >= 10:
                 dataset.append((rec_id, signal, reference, fs))
         except Exception as e:
@@ -107,6 +157,8 @@ def main():
         'SAT+DualThr': lambda sig, fs: sat_dual_thr(sig, fs=fs, low_thr=0.15, high_thr=0.45),
     }
 
+    all_results = {}
+
     # MIT-BIH
     print('Loading MIT-BIH...')
     mitbih = load_mit_bih(os.path.join(project, 'datasets', 'mit-bih-arrhythmia-database-1.0.0'))
@@ -114,6 +166,7 @@ def main():
     mit_results = run_benchmark(mitbih, detectors)
     mit_summary = summarize(mit_results)
     print_table('MIT-BIH Benchmark (48 records, 100s each)', mit_summary)
+    all_results['mitbih'] = mit_summary
 
     # QT Database
     print('\nLoading QT Database...')
@@ -122,14 +175,33 @@ def main():
     qt_results = run_benchmark(qt, detectors)
     qt_summary = summarize(qt_results)
     print_table('QT Database Benchmark (105 records, 15 min each)', qt_summary)
+    all_results['qt'] = qt_summary
+
+    # MITAFDB
+    afdb_path = os.path.join(project, 'datasets', 'afdb')
+    if os.path.exists(afdb_path):
+        print('\nLoading MITAFDB...')
+        afdb = load_afdb(afdb_path, max_samples=25000)  # 100s × 250Hz
+        print(f'  {len(afdb)} records loaded')
+        afdb_results = run_benchmark(afdb, detectors)
+        afdb_summary = summarize(afdb_results)
+        print_table('MITAFDB Benchmark (20 records, 100s each)', afdb_summary)
+        all_results['afdb'] = afdb_summary
+
+    # CPSC2021
+    cpsc_path = os.path.join(project, 'datasets', 'cpsc2021', 'Training_set_I')
+    if os.path.exists(cpsc_path):
+        print('\nLoading CPSC2021...')
+        cpsc = load_cpsc2021(cpsc_path, max_samples=20000)  # 100s × 200Hz
+        print(f'  {len(cpsc)} records loaded')
+        cpsc_results = run_benchmark(cpsc, detectors)
+        cpsc_summary = summarize(cpsc_results)
+        print_table('CPSC2021 Benchmark (73 records, 100s each)', cpsc_summary)
+        all_results['cpsc2021'] = cpsc_summary
 
     # Save results
     out_dir = os.path.join(base)
     os.makedirs(out_dir, exist_ok=True)
-    all_results = {
-        'mitbih': mit_summary,
-        'qt': qt_summary,
-    }
     with open(os.path.join(out_dir, 'results.json'), 'w') as f:
         json.dump(all_results, f, indent=2)
     print(f'\n[SAVED] {os.path.join(out_dir, "results.json")}')

@@ -1,8 +1,16 @@
 """
 工具函数：滤波 + QRS 评估指标
 """
+import os
 import numpy as np
 from scipy.signal import butter, filtfilt
+from pathlib import Path
+
+try:
+    import wfdb
+    HAS_WFDB = True
+except ImportError:
+    HAS_WFDB = False
 
 
 # ── 滤波 ──────────────────────────────────────────────────────────────────────
@@ -63,3 +71,101 @@ def qrs_metrics(detected, reference, tolerance_ms=75.0, fs=360.0):
         "fp": fp,
         "mean_error_ms": mean_error,
     }
+
+
+# ── 数据加载函数 ──────────────────────────────────────────────────────────────
+
+# 标准 WFDB 心跳标注符号
+BEAT_SYMBOLS = {
+    "N", "L", "R", "B", "A", "a", "J", "S", "V", "r", "F",
+    "e", "j", "n", "E", "/", "f", "Q", "?",
+}
+
+
+def load_afdb_beat_annotations(record_path, use_corrected=True):
+    """
+    加载 MITAFDB 标注。
+
+    参数：
+        record_path: 记录路径（不含扩展名），如 datasets/afdb/04015
+        use_corrected: 是否优先使用 .qrsc（手工校正）
+
+    返回：R-peak 位置索引数组
+    """
+    if not HAS_WFDB:
+        raise ImportError("wfdb 未安装")
+
+    path = Path(record_path)
+    if use_corrected and path.parent.exists():
+        qrsc = path.parent / f"{path.name}.qrsc"
+        if qrsc.exists():
+            ann = wfdb.rdann(str(path), extension="qrsc")
+            return ann.sample
+
+    ann = wfdb.rdann(str(path), extension="qrs")
+    return ann.sample
+
+
+def load_cpsc2021_annotations(record_path):
+    """
+    加载 CPSC2021 标注。
+
+    参数：
+        record_path: 记录路径（不含扩展名）
+
+    返回：R-peak 位置索引数组（仅心跳标注）
+    """
+    if not HAS_WFDB:
+        raise ImportError("wfdb 未安装")
+
+    ann = wfdb.rdann(str(record_path), "atr")
+    beat_mask = np.isin(ann.symbol, list(BEAT_SYMBOLS))
+    return ann.sample[beat_mask]
+
+
+def load_afdb_record(data_dir, record_id, max_samples=None):
+    """
+    加载 MITAFDB 记录。
+
+    参数：
+        data_dir: 数据目录
+        record_id: 记录 ID（如 '04015'）
+        max_samples: 最大采样点数（None=全部）
+
+    返回：(signal, reference, fs)
+    """
+    if not HAS_WFDB:
+        return None, None, None
+
+    path = os.path.join(data_dir, record_id)
+    record = wfdb.rdrecord(path, sampto=max_samples)
+    fs = record.fs
+    signal = record.p_signal[:, 0]
+    reference = load_afdb_beat_annotations(path, use_corrected=True)
+    if max_samples is not None:
+        reference = reference[reference < max_samples]
+    return signal, reference, fs
+
+
+def load_cpsc2021_record(data_dir, record_id, max_samples=None):
+    """
+    加载 CPSC2021 记录。
+
+    参数：
+        data_dir: 数据目录
+        record_id: 记录 ID（如 'data_101_1'）
+        max_samples: 最大采样点数（None=全部）
+
+    返回：(signal, reference, fs)
+    """
+    if not HAS_WFDB:
+        return None, None, None
+
+    path = os.path.join(data_dir, record_id)
+    record = wfdb.rdrecord(path, sampto=max_samples)
+    fs = record.fs
+    signal = record.p_signal[:, 0]
+    reference = load_cpsc2021_annotations(path)
+    if max_samples is not None:
+        reference = reference[reference < max_samples]
+    return signal, reference, fs
